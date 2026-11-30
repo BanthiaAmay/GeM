@@ -4,14 +4,14 @@
 // sending, and Resend gets an idempotency key, so retries of the same
 // submission (same `id`) never produce a second email.
 //
-// Secrets (supabase secrets set …): RESEND_API_KEY; optional
-// TESTIMONIAL_TO (default bid2scale@gmail.com) and RESEND_FROM
-// (default "Bid2Scale <onboarding@resend.dev>"; use a verified domain in
-// production). SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided.
+// Uses the same Resend account and sender as the bid-alert worker
+// (scripts/bid_worker.py). Secrets (supabase secrets set …): RESEND_API_KEY
+// and EMAIL_FROM (e.g. "Bid2Scale <alerts@yourdomain.in>"); optional
+// TESTIMONIAL_TO (default bid2scale@gmail.com). SUPABASE_URL and
+// SUPABASE_SERVICE_ROLE_KEY are provided.
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const TO = Deno.env.get("TESTIMONIAL_TO") || "bid2scale@gmail.com";
-const FROM = Deno.env.get("RESEND_FROM") || "Bid2Scale <onboarding@resend.dev>";
 const SUBJECT = "New Testimonial Received – Bid2Scale";
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -59,17 +59,19 @@ function render(t: Row) {
 
 async function sendEmail(t: Row) {
   const key = Deno.env.get("RESEND_API_KEY");
-  if (!key) throw new Error("RESEND_API_KEY is not set");
+  const from = Deno.env.get("EMAIL_FROM");
+  if (!key || !from) throw new Error("RESEND_API_KEY or EMAIL_FROM is not set");
   const { html, text } = render(t);
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${key}`,
       "Content-Type": "application/json",
+      "User-Agent": "Bid2Scale-testimonials/1.0",
       "Idempotency-Key": `testimonial-${t.id}`,
     },
     body: JSON.stringify({
-      from: FROM, to: [TO], subject: SUBJECT, html, text,
+      from, to: [TO], subject: SUBJECT, html, text,
       ...(t.email ? { reply_to: t.email } : {}),
     }),
   });
