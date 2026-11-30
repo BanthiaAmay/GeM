@@ -5,6 +5,7 @@ import 'package:share_plus/share_plus.dart';
 import '../core/models.dart';
 import '../core/theme.dart';
 import '../data/app_store.dart';
+import 'testimonial_panel.dart';
 import 'widgets.dart';
 
 const toolIcons = {
@@ -1645,6 +1646,7 @@ class _SupportPageState extends State<SupportPage> {
             ),
           ],
         ),
+        TestimonialPanel(s),
         NextActions(s, s.nextTool),
       ],
     );
