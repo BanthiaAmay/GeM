@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:uuid/uuid.dart';
 import '../core/models.dart';
 import '../core/motion.dart';
 import '../core/theme.dart';
@@ -577,6 +578,8 @@ class _TestimonialSheetState extends State<_TestimonialSheet> {
   final _emailCtrl = TextEditingController();
   final _msgCtrl = TextEditingController();
   int _stars = 0;
+  // One id per sheet: a retry after a network error never duplicates the email.
+  final _id = const Uuid().v4();
   bool _sending = false;
   String? _error;
 
@@ -610,30 +613,35 @@ class _TestimonialSheetState extends State<_TestimonialSheet> {
       return;
     }
 
+    if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email)) {
+      setState(() => _error = s.t(
+            'Enter a valid email address',
+            'सही ईमेल पता डालें',
+          ));
+      return;
+    }
+
     setState(() {
       _sending = true;
       _error = null;
     });
 
-    final stars = '${'★' * _stars}${'☆' * (5 - _stars)}';
-    final subject = Uri.encodeComponent(
-      'Bid2Scale Testimonial — $stars — $name',
-    );
-    final body = Uri.encodeComponent(
-      'Name: $name\nEmail: $email\nRating: $stars\n\nTestimonial:\n$msg',
-    );
-    final uri = Uri.parse(
-      'mailto:bid2scale@gmail.com?subject=$subject&body=$body',
-    );
-
+    final messenger = ScaffoldMessenger.of(context);
+    final nav = Navigator.of(context);
     try {
-      if (await canLaunchUrl(uri)) {
-        await launchUrl(uri, mode: LaunchMode.externalApplication);
-        if (mounted) Navigator.of(context).pop();
-      } else {
+      await s.submitTestimonial(_id, name, email, msg, rating: _stars);
+      messenger.showSnackBar(SnackBar(
+        content: Text(s.t(
+          'Thank you! Your testimonial has been submitted successfully.',
+          'धन्यवाद! आपका प्रशंसापत्र सफलतापूर्वक भेज दिया गया है।',
+        )),
+      ));
+      nav.pop();
+    } catch (_) {
+      if (mounted) {
         setState(() => _error = s.t(
-              'Could not open your mail app. Please email bid2scale@gmail.com directly.',
-              'मेल ऐप नहीं खुला। कृपया bid2scale@gmail.com पर सीधे ईमेल करें।',
+              'Testimonial not sent. Please retry when connected.',
+              'प्रशंसापत्र नहीं भेजा गया। कनेक्शन होने पर फिर कोशिश करें।',
             ));
       }
     } finally {

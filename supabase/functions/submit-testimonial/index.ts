@@ -32,7 +32,7 @@ const esc = (s: string) =>
 
 type Row = {
   id: string; user_id: string | null; name: string; email: string | null;
-  message: string; language: string; created_at: string;
+  message: string; rating: number | null; language: string; created_at: string;
 };
 
 function render(t: Row) {
@@ -41,6 +41,7 @@ function render(t: Row) {
   const fields: [string, string][] = [
     ["Name", esc(t.name)],
     ["Email", t.email ? esc(t.email) : "Not provided"],
+    ["Rating", t.rating ? "★".repeat(t.rating) + "☆".repeat(5 - t.rating) + ` (${t.rating}/5)` : "Not given"],
     ["Submitted", `${esc(ist)} IST (${when.toISOString()})`],
     ["App language", esc(t.language)],
     ["Signed-in user", t.user_id ? esc(t.user_id) : "No"],
@@ -88,9 +89,11 @@ Deno.serve(async (req) => {
   const name = String(b.name ?? "").trim();
   const message = String(b.message ?? "").trim();
   const email = String(b.email ?? "").trim() || null;
+  const rating = b.rating == null ? null : Number(b.rating);
   const language = String(b.language ?? "en").slice(0, 8);
   if (!UUID.test(id) || !name || name.length > 120 || !message || message.length > 2000 ||
-      (email && (email.length > 254 || !EMAIL.test(email)))) {
+      (email && (email.length > 254 || !EMAIL.test(email))) ||
+      (rating !== null && !(Number.isInteger(rating) && rating >= 1 && rating <= 5))) {
     return json({ error: "invalid_input" }, 400);
   }
 
@@ -108,7 +111,7 @@ Deno.serve(async (req) => {
 
   // 1. Store first. A repeated id is ignored, so retries are safe.
   const { error: insertError } = await db.from("testimonials").upsert(
-    { id, user_id: userId, name, email, message, language },
+    { id, user_id: userId, name, email, message, rating, language },
     { onConflict: "id", ignoreDuplicates: true },
   );
   if (insertError) {
@@ -120,7 +123,7 @@ Deno.serve(async (req) => {
   const { data: claimed } = await db.from("testimonials")
     .update({ email_status: "sending" })
     .eq("id", id).in("email_status", ["pending", "failed"])
-    .select("id,user_id,name,email,message,language,created_at");
+    .select("id,user_id,name,email,message,rating,language,created_at");
   if (!claimed?.length) return json({ ok: true, emailed: false });
 
   // 3. Send. Failure is logged and recorded; the testimonial stays stored.

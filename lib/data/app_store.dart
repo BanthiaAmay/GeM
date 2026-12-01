@@ -1008,8 +1008,9 @@ class AppStore extends ChangeNotifier {
     String id,
     String name,
     String email,
-    String message,
-  ) async {
+    String message, {
+    int? rating,
+  }) async {
     if (client == null) throw StateError('not_configured');
     await client!.functions.invoke(
       'submit-testimonial',
@@ -1018,6 +1019,7 @@ class AppStore extends ChangeNotifier {
         'name': name,
         'email': email,
         'message': message,
+        'rating': rating,
         'language': language,
       },
     );
