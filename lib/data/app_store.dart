@@ -1001,6 +1001,30 @@ class AppStore extends ChangeNotifier {
     await sync();
   }
 
+  /// Sends a testimonial to the `submit-testimonial` Edge Function, which
+  /// stores it and emails the team in the background. Works signed out.
+  /// The id makes a retry of the same submission safe (no duplicate email).
+  Future<void> submitTestimonial(
+    String id,
+    String name,
+    String email,
+    String message, {
+    int? rating,
+  }) async {
+    if (client == null) throw StateError('not_configured');
+    await client!.functions.invoke(
+      'submit-testimonial',
+      body: {
+        'id': id,
+        'name': name,
+        'email': email,
+        'message': message,
+        'rating': rating,
+        'language': language,
+      },
+    );
+  }
+
   Future<void> claimOutcome(String stage, String reference) async {
     if (!signedIn) throw StateError('sign_in_required');
     await client!.from('outcomes').upsert({
