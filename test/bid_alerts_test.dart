@@ -1,4 +1,5 @@
 import 'support/authenticated_journey_store.dart';
+import 'support/gem_category_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gem/core/keywords.dart';
@@ -106,42 +107,44 @@ void main() {
     expect(values, ['chairs', 'Furniture']);
   });
 
-  testWidgets('supply questions pre-tick from business details', (
+  testWidgets('category picker saves industry, category and alert word', (
     tester,
   ) async {
     final push = FakePush();
     store.push = push;
-    store.setProfile('sector', 'services');
-    store.setProfile('businessName', 'Shakti Security Agency');
     await show(tester, FlowProductsPage(store: store));
-    expect(find.textContaining('We ticked a few'), findsOneWidget);
-    expect(find.byType(TextField), findsNothing); // Nothing to type.
-    // Only the inferred words are on, not every word of their groups.
-    expect(find.text('Laptop'), findsOneWidget);
-    await tester.ensureVisible(find.text('Continue'));
-    await tester.tap(find.text('Continue'));
-    await tester.pumpAndSettle();
-    expect(store.bidKeywords, ['CCTV', 'Security services']);
+    await pickGemCategory(tester);
+    expect(store.gemIndustry, kTestIndustry);
+    expect(store.gemCategoryName, kTestCategory);
+    expect(store.bidKeywords, [kTestCategory]);
     expect(push.enables, 1);
     expect(find.text('Role'), findsOneWidget);
   });
 
-  testWidgets('ticking a group adds its words; unticking a word drops it', (
+  testWidgets('"Others" lets the seller type an industry and a category', (
     tester,
   ) async {
-    store.setProfile('sector', 'other');
     await show(tester, FlowProductsPage(store: store));
-    expect(find.text('Skip for now'), findsOneWidget);
-    await tester.ensureVisible(find.text('Manpower & security'));
-    await tester.tap(find.text('Manpower & security'));
+    await tester.ensureVisible(find.text('Others'));
+    await tester.tap(find.text('Others'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Security services'));
-    await tester.tap(find.text('Security services'));
+    await tester.enterText(find.byType(TextField).last, 'Handicrafts');
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Continue'));
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
-    expect(store.bidKeywords, ['Manpower']);
+    expect(find.text('Showing categories for: Handicrafts'), findsOneWidget);
+    await tester.ensureVisible(find.text('Others'));
+    await tester.tap(find.text('Others'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Brass lamps');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Continue'));
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(store.gemIndustry, 'Handicrafts');
+    expect(store.gemCategoryName, 'Brass lamps');
+    expect(store.bidKeywords, ['Brass lamps']);
   });
 
   test('answers turn into balanced, capped keywords', () {
@@ -175,8 +178,8 @@ void main() {
   testWidgets('the step speaks the seller’s language', (tester) async {
     store.setLanguage('ta');
     await show(tester, FlowProductsPage(store: store));
-    expect(find.text('உங்கள் தொழில் என்ன வழங்குகிறது?'), findsOneWidget);
-    expect(find.text('மரச்சாமான்கள்'), findsOneWidget); // Furniture.
+    expect(find.text('உங்கள் தொழில் எந்தத் துறையில் உள்ளது?'), findsOneWidget);
+    expect(find.text('மற்றவை'), findsOneWidget); // Others.
   });
 
   testWidgets('bid feed opens on matches and explains empty states', (
@@ -185,7 +188,7 @@ void main() {
     await show(tester, Scaffold(body: BidFeed(store: store)));
     expect(find.text('No bids yet'), findsOneWidget);
 
-    store.setProfile('bidKeywords', ['Manpower']);
+    store.setProfile('gemCategoryName', 'Manpower Outsourcing Services');
     await show(
       tester,
       Scaffold(

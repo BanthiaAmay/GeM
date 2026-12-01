@@ -718,6 +718,8 @@ class FactToast extends StatefulWidget {
   final int factIndex;
   const FactToast({super.key, required this.store, required this.factIndex});
 
+  static bool debugDisabled = false;
+
   @override
   State<FactToast> createState() => _FactToastState();
 }
@@ -749,7 +751,7 @@ class _FactToastState extends State<FactToast>
       Tween<Offset>(begin: const Offset(0.4, 0), end: Offset.zero),
     );
     _fade = curved;
-    if (_myMount % 3 == 0) {
+    if (_myMount % 3 == 0 && !FactToast.debugDisabled) {
       _timer = Timer(const Duration(milliseconds: 1000), _show);
     }
   }
@@ -758,7 +760,11 @@ class _FactToastState extends State<FactToast>
     if (!mounted) return;
     setState(() => _visible = true);
     _anim.forward();
-    unawaited(_player.play(AssetSource('sounds/section_complete.mp3')));
+    unawaited(
+      _player
+          .play(AssetSource('sounds/section_complete.mp3'))
+          .catchError((_) {}),
+    );
   }
 
   void _dismiss() {

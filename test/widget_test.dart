@@ -1,4 +1,5 @@
 import 'support/authenticated_journey_store.dart';
+import 'support/gem_category_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -75,14 +76,8 @@ void main() {
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
 
-    // 7a. What it supplies — answered by ticking, not typing.
-    expect(find.text('What does your business supply?'), findsOneWidget);
-    await tester.ensureVisible(find.text('Furniture'));
-    await tester.tap(find.text('Furniture'));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Continue'));
-    await tester.tap(find.text('Continue'));
-    await tester.pumpAndSettle();
+    // 7a. GeM industry, then category.
+    await pickGemCategory(tester);
 
     // 8. Role
     expect(find.text('What is your role in the business?'), findsOneWidget);
@@ -102,47 +97,7 @@ void main() {
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
 
-    // 9a. Turnover (latest FY) — new "GeM bidding" section.
-    expect(
-      find.text('What’s your business’s annual turnover (latest FY)?'),
-      findsOneWidget,
-    );
-    await tester.ensureVisible(find.text('₹10 lakh–₹40 lakh'));
-    await tester.tap(find.text('₹10 lakh–₹40 lakh'));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Continue'));
-    await tester.tap(find.text('Continue'));
-    await tester.pumpAndSettle();
-
-    // 9b. Turnover, two prior years — both "Same as latest FY".
-    expect(
-      find.text('And the two years before that, roughly?'),
-      findsOneWidget,
-    );
-    await tester.ensureVisible(find.text('Same as latest FY').at(0));
-    await tester.tap(find.text('Same as latest FY').at(0));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Same as latest FY').at(1));
-    await tester.tap(find.text('Same as latest FY').at(1));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Continue'));
-    await tester.tap(find.text('Continue'));
-    await tester.pumpAndSettle();
-
-    // 9c. Past-order experience — "No" branch (the "Yes" branch and its
-    // optional detail screen have their own dedicated test).
-    expect(
-      find.text('Have you supplied similar orders before?'),
-      findsOneWidget,
-    );
-    await tester.ensureVisible(find.text('No'));
-    await tester.tap(find.text('No'));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Continue'));
-    await tester.tap(find.text('Continue'));
-    await tester.pumpAndSettle();
-
-    // 10. Privacy notice
+    // 10. Privacy notice (the GeM bidding section is no longer in the flow).
     expect(find.text('Your information stays yours'), findsOneWidget);
     await tester.ensureVisible(
       find.text('I understand this is a preparation guide.'),
@@ -196,6 +151,11 @@ void main() {
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
     await fillFirstElevenSteps(tester);
+    // First home visit explains the chosen category's quadrant once.
+    expect(find.text('Got it'), findsOneWidget);
+    await tester.ensureVisible(find.text('Got it'));
+    await tester.tap(find.text('Got it'));
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     return s;
   }
@@ -398,7 +358,7 @@ void main() {
       expect(s.profile['businessName'], 'Asha Textiles');
       expect(s.profile['businessForm'], 'proprietorship');
       expect(s.profile['sector'], 'manufacturing');
-      expect(s.profile['bidKeywords'], contains('Steel almirah'));
+      expect(s.profile['gemCategoryName'], kTestCategory);
       expect(s.profile['role'], 'owner');
       expect(s.profile['authorisedReady'], 'yes');
       expect(s.profile['records'], contains('pan'));

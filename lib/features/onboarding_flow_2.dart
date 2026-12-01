@@ -291,9 +291,26 @@ class _FlowProductsPageState extends State<FlowProductsPage> {
         setState(() => _industryQuery = _industryController.text));
     _categoryController.addListener(() =>
         setState(() => _categoryQuery = _categoryController.text));
-    GemCategoryData.load().then((d) {
-      if (mounted) setState(() { _data = d; _loading = false; });
-    });
+    final cached = GemCategoryData.cached;
+    if (cached != null) {
+      _data = cached;
+      _loading = false;
+    } else {
+      GemCategoryData.load().then(
+        (d) {
+          if (mounted) setState(() { _data = d; _loading = false; });
+        },
+        // On failure fall back to an empty list so "Other" still works.
+        onError: (_) {
+          if (mounted) {
+            setState(() {
+              _data = const GemCategoryData(industries: [], categories: []);
+              _loading = false;
+            });
+          }
+        },
+      );
+    }
     // Pre-fill from profile if already answered.
     final s = widget.store;
     final savedIndustry = s.gemIndustry;
@@ -507,8 +524,9 @@ class _FlowProductsPageState extends State<FlowProductsPage> {
         'आप क्या सप्लाई करते हैं — सही श्रेणी चुनें',
       ),
       subtitle: s.t(
-        'Showing categories for: $industry',
-        'श्रेणियाँ: $industry',
+        'Showing categories for: {industry}',
+        'श्रेणियाँ: {industry}',
+        vars: {'industry': industry},
       ),
       continueLabel: s.t('Continue', 'जारी रखें'),
       onContinue: (_canContinue && !_saving) ? _continue : null,

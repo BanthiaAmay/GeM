@@ -1686,13 +1686,15 @@ class _BidAlertsSectionState extends State<_BidAlertsSection> {
                           ),
                   ),
                 ),
-                AppButton(
-                  label: s.t('See all', 'सभी देखें'),
-                  onPressed: () => Navigator.of(context).pushNamed('/bids'),
-                  variant: AppButtonVariant.tertiary,
-                  size: AppButtonSize.sm,
-                  expand: false,
-                  haptic: false,
+                Flexible(
+                  child: AppButton(
+                    label: s.t('See all', 'सभी देखें'),
+                    onPressed: () => Navigator.of(context).pushNamed('/bids'),
+                    variant: AppButtonVariant.tertiary,
+                    size: AppButtonSize.sm,
+                    expand: false,
+                    haptic: false,
+                  ),
                 ),
               ],
             ),

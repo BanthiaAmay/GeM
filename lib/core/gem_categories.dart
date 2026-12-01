@@ -31,17 +31,29 @@ class GemCategoryData {
   List<GemCategory> categoriesFor(String industry) =>
       categories.where((c) => c.industry == industry).toList();
 
-  static Future<GemCategoryData> load() async {
+  static GemCategoryData? cached;
+  static Future<GemCategoryData>? _pending;
+
+  static Future<GemCategoryData> load() {
+    if (cached != null) return Future.value(cached);
+    return _pending ??= _read().then((d) => cached = d).whenComplete(() {
+      _pending = null;
+    });
+  }
+
+  static Future<GemCategoryData> _read() async {
     final raw = await rootBundle.loadString('assets/data/gem_categories.json');
     final map = json.decode(raw) as Map<String, dynamic>;
     final industries = List<String>.from(map['industries'] as List);
     final categories = (map['categories'] as List)
-        .map((e) => GemCategory(
-              name: (e['name'] as String?) ?? '',
-              industry: (e['industry'] as String?) ?? '',
-              quadrant: (e['quadrant'] as String?) ?? '',
-              link: (e['link'] as String?) ?? '',
-            ))
+        .map(
+          (e) => GemCategory(
+            name: (e['name'] as String?) ?? '',
+            industry: (e['industry'] as String?) ?? '',
+            quadrant: (e['quadrant'] as String?) ?? '',
+            link: (e['link'] as String?) ?? '',
+          ),
+        )
         .toList();
     return GemCategoryData(industries: industries, categories: categories);
   }

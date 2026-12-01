@@ -1,4 +1,5 @@
 import 'support/authenticated_journey_store.dart';
+import 'support/gem_category_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -107,23 +108,11 @@ void main() {
       await tester.pumpAndSettle();
       await continueTap();
 
-      // 7a. What it supplies — 4 of 6. "Asha Textiles" pre-ticks textiles;
-      // ticking Furniture adds all its words, one per group in turn.
-      expect(find.text('What does your business supply?'), findsOneWidget);
+      // 7a. GeM industry and category — 4 of 6.
       expectHeading('Your business', 'YOUR BUSINESS · 4 OF 6');
-      await tester.ensureVisible(find.text('Furniture'));
-      await tester.tap(find.text('Furniture'));
-      await tester.pumpAndSettle();
-      await continueTap();
-      expect(s.bidKeywords, [
-        'Furniture',
-        'Uniform',
-        'Office chair',
-        'Bedsheet',
-        'Table',
-        'Towel',
-        'Steel almirah',
-      ]);
+      await pickGemCategory(tester);
+      expect(s.gemIndustry, kTestIndustry);
+      expect(s.gemCategoryName, kTestCategory);
 
       // 8. Role — 5 of 6.
       expectHeading('Your business', 'YOUR BUSINESS · 5 OF 6');
@@ -136,35 +125,6 @@ void main() {
       expectHeading('Your business', 'YOUR BUSINESS · 6 OF 6');
       await tester.ensureVisible(find.text('Yes'));
       await tester.tap(find.text('Yes'));
-      await tester.pumpAndSettle();
-      await continueTap();
-
-      // 9a. Turnover — GeM bidding, 1 of 4 (new section after the checkpoint).
-      expect(
-        find.text('What’s your business’s annual turnover (latest FY)?'),
-        findsOneWidget,
-      );
-      expectHeading('GeM bidding', 'GEM BIDDING · 1 OF 4');
-      await tester.ensureVisible(find.text('₹10 lakh–₹40 lakh'));
-      await tester.tap(find.text('₹10 lakh–₹40 lakh'));
-      await tester.pumpAndSettle();
-      await continueTap();
-
-      // 9b. Turnover history — 2 of 4.
-      expectHeading('GeM bidding', 'GEM BIDDING · 2 OF 4');
-      await tester.ensureVisible(find.text('Same as latest FY').at(0));
-      await tester.tap(find.text('Same as latest FY').at(0));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Same as latest FY').at(1));
-      await tester.tap(find.text('Same as latest FY').at(1));
-      await tester.pumpAndSettle();
-      await continueTap();
-
-      // 9c. Experience ("No" branch) — 3 of 4; the "Yes" branch (which
-      // reaches the real 4th screen) is covered by its own test.
-      expectHeading('GeM bidding', 'GEM BIDDING · 3 OF 4');
-      await tester.ensureVisible(find.text('No'));
-      await tester.tap(find.text('No'));
       await tester.pumpAndSettle();
       await continueTap();
 

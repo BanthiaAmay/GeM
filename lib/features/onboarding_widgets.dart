@@ -336,94 +336,110 @@ class _OnboardingStepScaffoldState extends State<OnboardingStepScaffold> {
             Positioned.fill(
               child: Column(
                 children: [
-            // Fixed navigation chrome — the one place blur belongs
-            // (Apple HIG: blur signals content scrolling behind
-            // fixed chrome, not decoration). Content scrolls under
-            // this bar, matching an iOS translucent nav bar. Hero'd
-            // so it visually stays in place across screens instead
-            // of being torn down and rebuilt on every push/pop.
-            Hero(
-              tag: 'onboarding-header',
-              flightShuttleBuilder: _onboardingHeaderShuttle,
-              child: AppTopBar(
-                onBack: widget.onBack,
-                backTooltip: s.t('Back', 'वापस'),
-                bottom: TweenAnimationBuilder<double>(
-                  key: _barKey,
-                  tween: Tween<double>(begin: _beginProgress, end: _target),
-                  duration: reduced ? Duration.zero : Motion.slow,
-                  curve: Motion.enter,
-                  builder: (context, value, child) => AppProgressBar(
-                    value: value.clamp(0.02, 0.98),
-                    animated: false,
+                  // Fixed navigation chrome — the one place blur belongs
+                  // (Apple HIG: blur signals content scrolling behind
+                  // fixed chrome, not decoration). Content scrolls under
+                  // this bar, matching an iOS translucent nav bar. Hero'd
+                  // so it visually stays in place across screens instead
+                  // of being torn down and rebuilt on every push/pop.
+                  Hero(
+                    tag: 'onboarding-header',
+                    flightShuttleBuilder: _onboardingHeaderShuttle,
+                    child: AppTopBar(
+                      onBack: widget.onBack,
+                      backTooltip: s.t('Back', 'वापस'),
+                      bottom: TweenAnimationBuilder<double>(
+                        key: _barKey,
+                        tween: Tween<double>(
+                          begin: _beginProgress,
+                          end: _target,
+                        ),
+                        duration: reduced ? Duration.zero : Motion.slow,
+                        curve: Motion.enter,
+                        builder: (context, value, child) => AppProgressBar(
+                          value: value.clamp(0.02, 0.98),
+                          animated: false,
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-              ),
-            ),
-            Expanded(
-              child: ScrollMoreHint(
-                builder: (context, scrollController) => SingleChildScrollView(
-                  controller: scrollController,
-                  padding: const EdgeInsets.fromLTRB(24, 16, 24, 60),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      AnimatedSwitcher(
-                        duration: reduced ? Duration.zero : Motion.fast,
-                        transitionBuilder: (child, animation) => FadeTransition(
-                          opacity: animation,
-                          child: AnimatedBuilder(
-                            animation: animation,
-                            builder: (context, builtChild) =>
-                                Transform.translate(
-                                  offset: Offset(0, 6 * (1 - animation.value)),
-                                  child: builtChild,
+                  Expanded(
+                    child: ScrollMoreHint(
+                      builder: (context, scrollController) =>
+                          SingleChildScrollView(
+                            controller: scrollController,
+                            padding: const EdgeInsets.fromLTRB(24, 16, 24, 60),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                AnimatedSwitcher(
+                                  duration: reduced
+                                      ? Duration.zero
+                                      : Motion.fast,
+                                  transitionBuilder: (child, animation) =>
+                                      FadeTransition(
+                                        opacity: animation,
+                                        child: AnimatedBuilder(
+                                          animation: animation,
+                                          builder: (context, builtChild) =>
+                                              Transform.translate(
+                                                offset: Offset(
+                                                  0,
+                                                  6 * (1 - animation.value),
+                                                ),
+                                                child: builtChild,
+                                              ),
+                                          child: child,
+                                        ),
+                                      ),
+                                  child: _showLabels
+                                      ? KeyedSubtree(
+                                          key: const ValueKey('labels-shown'),
+                                          child: labelBlock,
+                                        )
+                                      : KeyedSubtree(
+                                          key: const ValueKey('labels-hidden'),
+                                          child: Opacity(
+                                            opacity: 0,
+                                            child: labelBlock,
+                                          ),
+                                        ),
                                 ),
-                            child: child,
+                                const SizedBox(height: AppSpace.sm),
+                                StaggeredEntrance(
+                                  index: 0,
+                                  child: Text(
+                                    widget.headline,
+                                    style: AppText.h1,
+                                  ),
+                                ),
+                                if (widget.subtitle != null) ...[
+                                  const SizedBox(height: 12),
+                                  StaggeredEntrance(
+                                    index: 1,
+                                    child: Text(
+                                      widget.subtitle!,
+                                      style: AppText.secondary(AppText.body),
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: 28),
+                                for (var i = 0; i < widget.children.length; i++)
+                                  StaggeredEntrance(
+                                    index: (i + 2).clamp(0, 7),
+                                    child: widget.children[i],
+                                  ),
+                              ],
+                            ),
                           ),
-                        ),
-                        child: _showLabels
-                            ? KeyedSubtree(
-                                key: const ValueKey('labels-shown'),
-                                child: labelBlock,
-                              )
-                            : KeyedSubtree(
-                                key: const ValueKey('labels-hidden'),
-                                child: Opacity(opacity: 0, child: labelBlock),
-                              ),
-                      ),
-                      const SizedBox(height: AppSpace.sm),
-                      StaggeredEntrance(
-                        index: 0,
-                        child: Text(widget.headline, style: AppText.h1),
-                      ),
-                      if (widget.subtitle != null) ...[
-                        const SizedBox(height: 12),
-                        StaggeredEntrance(
-                          index: 1,
-                          child: Text(
-                            widget.subtitle!,
-                            style: AppText.secondary(AppText.body),
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 28),
-                      for (var i = 0; i < widget.children.length; i++)
-                        StaggeredEntrance(
-                          index: (i + 2).clamp(0, 7),
-                          child: widget.children[i],
-                        ),
-                    ],
+                    ),
                   ),
-                ),
-              ),
-            ),
-            FloatingActionArea(
-              child: _OnboardingContinueButton(
-                label: widget.continueLabel,
-                onContinue: widget.onContinue,
-              ),
-            ),
+                  FloatingActionArea(
+                    child: _OnboardingContinueButton(
+                      label: widget.continueLabel,
+                      onContinue: widget.onContinue,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -1417,7 +1433,11 @@ class _SectionCompleteOverlayState extends State<_SectionCompleteOverlay>
       _check.value = 1;
       _text.value = 1;
       HapticFeedback.mediumImpact();
-      unawaited(_chime.play(AssetSource('sounds/section_complete.mp3')));
+      unawaited(
+        _chime
+            .play(AssetSource('sounds/section_complete.mp3'))
+            .catchError((_) {}),
+      );
       await _holdTimer.animateTo(1, duration: _reducedHold);
       _finish();
       return;
@@ -1427,7 +1447,11 @@ class _SectionCompleteOverlayState extends State<_SectionCompleteOverlay>
     await _check.forward();
     if (_finished || !mounted) return;
     HapticFeedback.mediumImpact();
-    unawaited(_chime.play(AssetSource('sounds/section_complete.mp3')));
+    unawaited(
+      _chime
+          .play(AssetSource('sounds/section_complete.mp3'))
+          .catchError((_) {}),
+    );
     await _text.forward();
     if (_finished || !mounted) return;
     await _holdTimer.forward();
