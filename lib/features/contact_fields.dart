@@ -31,7 +31,7 @@ class ContactFields extends StatelessWidget {
         autofillHints: const [AutofillHints.telephoneNumber],
         autovalidateMode: AutovalidateMode.onUserInteraction,
         decoration: InputDecoration(
-          labelText: store.t('WhatsApp number', 'WhatsApp नंबर'),
+          labelText: store.t('Mobile number', 'मोबाइल नंबर'),
           hintText: '+91 98765 43210',
           helperText: store.t(
             'Your Indian mobile number, with +91.',
@@ -53,15 +53,15 @@ class ContactFields extends StatelessWidget {
         onChanged: enabled ? (v) => onOptIn(v ?? false) : null,
         title: Text(
           store.t(
-            'Send me matching bid alerts on WhatsApp',
-            'मिलती-जुलती बोलियों के अलर्ट WhatsApp पर भेजें',
+            'Send me matching bid alerts on Gmail',
+            'मिलती-जुलती बोलियों के अलर्ट Gmail पर भेजें',
           ),
           style: AppText.body,
         ),
         subtitle: Text(
           store.t(
-            'Optional. Change this anytime in Updates. Delivery starts when the service is connected.',
-            'वैकल्पिक। सूचनाओं में कभी भी बदलें। सेवा जुड़ने पर संदेश शुरू होंगे।',
+            'Optional. Change anytime in Updates.',
+            'वैकल्पिक। सूचनाओं में कभी भी बदलें।',
           ),
           style: AppText.caption,
         ),

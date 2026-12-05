@@ -1492,7 +1492,7 @@ class AppStore extends ChangeNotifier {
         : (alertPreferences['whatsapp_number'] as String? ?? '');
     final normalized = normalizeWhatsapp(effectivePhone);
     if (phone.isNotEmpty && normalized == null) {
-      throw ArgumentError('Invalid WhatsApp number');
+      throw ArgumentError('Invalid mobile number');
     }
     final userId = currentUser!.id;
     final result = await client!.rpc(
@@ -1567,8 +1567,8 @@ class AppStore extends ChangeNotifier {
   /// Daily-ish email digest of matching bids, sent to the sign-in address.
   bool get emailAlerts => alertPreferences['email_enabled'] != false;
 
-  /// The Alerts page "App Notifications" switch. Saved on its own (no
-  /// WhatsApp number needed); off also cancels pushes still waiting to go.
+  /// The Alerts page "App Notifications" switch. Saved on its own;
+  /// off also cancels pushes still waiting to go.
   Future<void> setInAppAlerts(bool enabled) async {
     if (!signedIn || client == null) return;
     final userId = currentUser!.id;

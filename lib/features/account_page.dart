@@ -337,8 +337,8 @@ class _AccountPageState extends State<AccountPage> {
                 'साइन इन हो गया। आपका सहेजा काम अब इस खाते से जुड़ा है।',
               )
             : s.t(
-                'Signed in. You can finish WhatsApp alert setup in Updates.',
-                'साइन इन हो गया। WhatsApp अलर्ट सेटअप सूचनाओं में पूरा कर सकते हैं।',
+                'Signed in. You can finish alert setup in Updates.',
+                'साइन इन हो गया। अलर्ट सेटअप सूचनाओं में पूरा कर सकते हैं।',
               );
       });
     }

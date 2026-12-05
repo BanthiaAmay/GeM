@@ -370,7 +370,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  test('WhatsApp numbers normalize without claiming verification', () {
+  test('Phone numbers normalize correctly', () {
     expect(normalizeWhatsapp('98765 43210'), '+919876543210');
     expect(normalizeWhatsapp('+91 (98765) 43210'), '+919876543210');
     for (final v in [
@@ -438,7 +438,7 @@ void main() {
   });
 
   testWidgets(
-    'email sign-in succeeds even when WhatsApp storage is unavailable',
+    'email sign-in succeeds even when alert storage is unavailable',
     (tester) async {
       store.failContactSave = true;
       await boot(tester);
