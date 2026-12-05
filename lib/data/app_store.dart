@@ -1142,8 +1142,13 @@ class AppStore extends ChangeNotifier {
         } catch (_) {}
       }
 
-      // Filter notifications by GeM category when the user has set one.
+      // Filter notifications by any of the user's selected GeM categories.
+      final allKeywords = bidKeywords;
       final catName = profile['gemCategoryName'] as String?;
+      // Use all saved keywords (multi-select); fall back to single category.
+      final catNames = allKeywords.isNotEmpty
+          ? allKeywords
+          : (catName != null && catName.isNotEmpty ? [catName] : <String>[]);
       var query = client!
           .from('bid_notifications')
           .select()
@@ -1151,12 +1156,13 @@ class AppStore extends ChangeNotifier {
           .order('created_at', ascending: false)
           .limit(50);
       final notifications = await query;
-      // Client-side category filter: keep only notifications whose
-      // gem_category matches the user's chosen category (or all if unset).
-      final filtered = (catName != null && catName.isNotEmpty)
+      // Client-side category filter: keep notifications matching any selected
+      // category (or all if no category is set).
+      final filtered = catNames.isNotEmpty
           ? (notifications as List).where((n) {
               final nc = (n['gem_category'] as String? ?? '').toLowerCase();
-              return nc.isEmpty || nc.contains(catName.toLowerCase());
+              if (nc.isEmpty) return true;
+              return catNames.any((c) => nc.contains(c.toLowerCase()));
             }).toList()
           : notifications;
       if (currentUser?.id != userId) return;

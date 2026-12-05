@@ -68,17 +68,24 @@ class _BidFeedState extends State<BidFeed> {
         .toList();
   }
 
-  // Bids whose title matches the user's GeM category.
+  // Bids whose title matches any of the user's selected GeM categories.
   List<Map<String, dynamic>> get _categoryBids {
-    final cat = widget.store.gemCategoryName ?? '';
-    if (cat.isEmpty) return [];
-    final catLower = cat.toLowerCase();
-    final tokens = _tokens(cat);
+    final keywords = widget.store.bidKeywords;
+    final primary = widget.store.gemCategoryName ?? '';
+    // Use bidKeywords (all selected categories) when available; fall back to
+    // the single primary category for users who onboarded before multi-select.
+    final cats = keywords.isNotEmpty ? keywords : (primary.isNotEmpty ? [primary] : []);
+    if (cats.isEmpty) return [];
     return bids.where((bid) {
       final title = (bid['title'] as String? ?? '').toLowerCase();
-      if (title.contains(catLower)) return true;
-      final hits = tokens.where(title.contains).length;
-      return hits >= (tokens.length >= 3 ? 2 : 1);
+      return cats.any((cat) {
+        if (cat.isEmpty) return false;
+        final catLower = cat.toLowerCase();
+        if (title.contains(catLower)) return true;
+        final tokens = _tokens(cat);
+        final hits = tokens.where(title.contains).length;
+        return hits >= (tokens.length >= 3 ? 2 : 1);
+      });
     }).toList();
   }
 
