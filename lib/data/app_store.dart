@@ -145,6 +145,46 @@ class AppStore extends ChangeNotifier {
       }..remove('');
       notifyListeners();
     } catch (_) {}
+    await purgeExpiredAnalytics();
+  }
+
+  /// Deletes saved bids (and their analytics rows) whose closing deadline
+  /// passed more than 5 days ago. Called automatically by [loadSavedBids].
+  Future<void> purgeExpiredAnalytics() async {
+    final cutoff = DateTime.now().subtract(const Duration(days: 5));
+    final expired =
+        savedBids.where((r) {
+          final b = Map<String, dynamic>.from(r['bid_data'] as Map? ?? r);
+          final c = DateTime.tryParse(b['closes_at'] as String? ?? '');
+          return c != null && c.isBefore(cutoff);
+        }).toList();
+
+    if (expired.isEmpty) return;
+    for (final r in expired) {
+      final sid = (r['source_id'] as String? ?? '').trim();
+      if (sid.isEmpty) continue;
+      savedBids.removeWhere((x) => x['source_id'] == sid);
+      _savedBidIds.remove(sid);
+      analyticsData.removeWhere((x) => x['source_id'] == sid);
+      if (client != null && signedIn) {
+        final uid = currentUser!.id;
+        try {
+          await client!
+              .from('saved_bids')
+              .delete()
+              .eq('user_id', uid)
+              .eq('source_id', sid);
+        } catch (_) {}
+        try {
+          await client!
+              .from('tender_analytics_data')
+              .delete()
+              .eq('user_id', uid)
+              .eq('source_id', sid);
+        } catch (_) {}
+      }
+    }
+    notifyListeners();
   }
 
   Future<bool> toggleSavedBid(Map<String, dynamic> bid) async {
@@ -364,6 +404,21 @@ class AppStore extends ChangeNotifier {
       prefs.getBool('saathi.v1.seenQuadrantPopup') ?? false;
   Future<void> markQuadrantPopupSeen() =>
       prefs.setBool('saathi.v1.seenQuadrantPopup', true);
+
+  // ── Financial quick-input popup ──────────────────────────────────────────
+  bool get seenFinancialQuickInput =>
+      prefs.getBool('saathi.v1.seenFinancialQuickInput') ?? false;
+  Future<void> markFinancialQuickInputSeen() =>
+      prefs.setBool('saathi.v1.seenFinancialQuickInput', true);
+
+  double get defaultQuickSP =>
+      prefs.getDouble('saathi.v1.defaultQuickSP') ?? 0.0;
+  double get defaultQuickCP =>
+      prefs.getDouble('saathi.v1.defaultQuickCP') ?? 0.0;
+  Future<void> setQuickDefaults(double sp, double cp) async {
+    await prefs.setDouble('saathi.v1.defaultQuickSP', sp);
+    await prefs.setDouble('saathi.v1.defaultQuickCP', cp);
+  }
   Map<String, dynamic> section(String key) =>
       Map<String, dynamic>.from(data[key] as Map? ?? {});
   List<String> get completed => List<String>.from(data['completed'] ?? []);

@@ -7,6 +7,7 @@ import '../core/motion.dart';
 import '../core/theme.dart';
 import '../data/app_store.dart';
 import 'components.dart';
+import 'financial_quick_input.dart';
 import 'glass.dart';
 
 // ── File-level helpers ──────────────────────────────────────────────────────
@@ -44,6 +45,9 @@ num _totalCost(Map<String, dynamic> ad) {
       sum += (e['amount'] as num?) ?? 0;
     }
   } catch (_) {}
+  // Fall back to quick_total_cost (from the Quick Cost Estimate popup) when
+  // no detailed breakdown has been entered yet.
+  if (sum == 0) sum += (ad['quick_total_cost'] as num?) ?? 0;
   return sum;
 }
 
@@ -71,7 +75,7 @@ class TenderAnalyticsPage extends StatefulWidget {
 
 class _TenderAnalyticsPageState extends State<TenderAnalyticsPage> {
   int _tab = 0;
-  final _tabs = ['Overview', 'Financial', 'Simulator'];
+  static const _tabKeys = ['Overview', 'Financial', 'Deadlines'];
 
   @override
   Widget build(BuildContext context) {
@@ -112,10 +116,15 @@ class _TenderAnalyticsPageState extends State<TenderAnalyticsPage> {
                   horizontal: AppSpace.gutter,
                   vertical: AppSpace.xs,
                 ),
-                itemCount: _tabs.length,
+                itemCount: _tabKeys.length,
                 separatorBuilder: (_, i) => const SizedBox(width: AppSpace.sm),
                 itemBuilder: (context, i) {
                   final active = _tab == i;
+                  final label = switch (i) {
+                    0 => s.t('Overview', 'अवलोकन'),
+                    1 => s.t('Financial', 'वित्तीय'),
+                    _ => s.t('Deadlines', 'समय-सीमाएँ'),
+                  };
                   return GestureDetector(
                     onTap: () => setState(() => _tab = i),
                     child: AnimatedContainer(
@@ -131,7 +140,7 @@ class _TenderAnalyticsPageState extends State<TenderAnalyticsPage> {
                         borderRadius: BorderRadius.circular(AppRadius.pill),
                       ),
                       child: Text(
-                        _tabs[i],
+                        label,
                         style: AppText.label.copyWith(
                           color: active
                               ? AppColors.surface
@@ -164,7 +173,10 @@ class _TenderAnalyticsPageState extends State<TenderAnalyticsPage> {
                               onTabChange: (t) => setState(() => _tab = t),
                             ),
                             1 => _FinancialTab(store: s),
-                            2 => _SimulatorTab(store: s),
+                            2 => _UrgencyTab(
+                              store: s,
+                              onTabChange: (t) => setState(() => _tab = t),
+                            ),
                             _ => const SizedBox(),
                           },
                         );
@@ -498,13 +510,25 @@ class _OverviewTab extends StatelessWidget {
 
 // ── Tab 1 — Financial ────────────────────────────────────────────────────────
 
-class _FinancialTab extends StatelessWidget {
+class _FinancialTab extends StatefulWidget {
   final AppStore store;
   const _FinancialTab({required this.store});
+  @override
+  State<_FinancialTab> createState() => _FinancialTabState();
+}
+
+class _FinancialTabState extends State<_FinancialTab> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) showFinancialQuickInputIfNeeded(context, widget.store);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    final s = store;
+    final s = widget.store;
     final bids = s.savedBids;
 
     return ListView.separated(
@@ -604,7 +628,15 @@ class _BidFinancialCardState extends State<_BidFinancialCard>
     final ad = widget.store.getAnalyticsDatum(_sourceId(widget.row));
     final hasData =
         _totalCost(ad) > 0 || (ad['selling_price'] as num? ?? 0) > 0;
-    if (!hasData) return;
+    if (!hasData) {
+      // Pre-fill from quick-input defaults if available, without marking
+      // _loadedFromStore — real data has not been entered yet.
+      final sp = widget.store.defaultQuickSP;
+      final cp = widget.store.defaultQuickCP;
+      if (sp > 0) _sellingCtrl.text = sp.toStringAsFixed(0);
+      if (cp > 0) _costCtrls['other_cost']!.text = cp.toStringAsFixed(0);
+      return;
+    }
     for (final (key, _, _) in _costFields) {
       _costCtrls[key]!.text = (ad[key] as num?)?.toString() ?? '';
     }
@@ -1342,229 +1374,258 @@ class _CostField extends StatelessWidget {
   );
 }
 
-// ── Tab 2 — Simulator ────────────────────────────────────────────────────────
+// ── Tab 2 — Deadlines / Urgency Board ────────────────────────────────────────
 
-class _SimulatorTab extends StatefulWidget {
+class _UrgencyTab extends StatelessWidget {
   final AppStore store;
-  const _SimulatorTab({required this.store});
-  @override
-  State<_SimulatorTab> createState() => _SimulatorTabState();
-}
+  final void Function(int) onTabChange;
+  const _UrgencyTab({required this.store, required this.onTabChange});
 
-class _SimulatorTabState extends State<_SimulatorTab> {
-  double _winRate = 0.5;
-  final Set<String> _selected = {};
-  bool _selectionInit = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (!_selectionInit) {
-      _selectionInit = true;
-      for (final r in widget.store.savedBids) {
-        if (_isActive(r)) _selected.add(_sourceId(r));
-      }
-    }
-  }
+  static const _groups = [
+    (3, 'Closing soon', 'जल्द बंद', AppColors.danger),
+    (7, 'This week', 'इस सप्ताह', AppColors.warning),
+    (30, 'This month', 'इस माह', AppColors.brand),
+    (999999, 'Later', 'बाद में', AppColors.textHint),
+  ];
 
   @override
   Widget build(BuildContext context) {
-    final s = widget.store;
-    final bids = s.savedBids;
+    final s = store;
+    final now = DateTime.now();
 
-    num totalRevSel = 0;
-    num totalCostSel = 0;
-    int selCount = 0;
-    for (final r in bids) {
-      final sid = _sourceId(r);
-      if (!_selected.contains(sid)) continue;
-      selCount++;
-      final ad = s.getAnalyticsDatum(sid);
-      // Use user-entered data as baseline; fall back to tender value estimates
-      final sp = (ad['selling_price'] as num?) ?? 0;
-      totalRevSel += sp;
-      totalCostSel += _totalCost(ad);
+    // Bucket bids by days-to-close
+    final grouped = <int, List<Map<String, dynamic>>>{
+      0: [],
+      1: [],
+      2: [],
+      3: [],
+    };
+    for (final r in s.savedBids) {
+      final b = _bid(r);
+      final ca = DateTime.tryParse(b['closes_at'] as String? ?? '');
+      final days = ca == null ? 999999 : ca.difference(now).inDays;
+      if (days <= 3) {
+        grouped[0]!.add(r);
+      } else if (days <= 7) {
+        grouped[1]!.add(r);
+      } else if (days <= 30) {
+        grouped[2]!.add(r);
+      } else {
+        grouped[3]!.add(r);
+      }
     }
 
-    final expWins = (selCount * _winRate).ceil();
-    final expRev = totalRevSel * _winRate;
-    final expCost = totalCostSel;
-    final expProfit = expRev - expCost;
-
-    return SingleChildScrollView(
+    return ListView.builder(
       padding: const EdgeInsets.fromLTRB(
         AppSpace.gutter,
         AppSpace.md,
         AppSpace.gutter,
         80,
       ),
+      itemCount: _groups.length,
+      itemBuilder: (context, gi) {
+        final (maxDays, enLabel, hiLabel, headerColor) = _groups[gi];
+        final bids = grouped[gi]!;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(
+                top: AppSpace.lg,
+                bottom: AppSpace.sm,
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: headerColor,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpace.xs),
+                  Text(
+                    s.t(enLabel, hiLabel),
+                    style: AppText.label.copyWith(
+                      color: headerColor,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpace.xs),
+                  Text(
+                    '(${bids.length})',
+                    style: AppText.caption.copyWith(
+                      color: AppColors.textHint,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (bids.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppSpace.md),
+                child: Text(
+                  s.t('No bids in this group', 'इस समूह में कोई बोली नहीं'),
+                  style: AppText.caption.copyWith(color: AppColors.textHint),
+                ),
+              )
+            else
+              for (final r in bids) ...[
+                _UrgencyBidCard(
+                  store: s,
+                  row: r,
+                  onEnterCosts: () => onTabChange(1),
+                ),
+                const SizedBox(height: AppSpace.sm),
+              ],
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _UrgencyBidCard extends StatelessWidget {
+  final AppStore store;
+  final Map<String, dynamic> row;
+  final VoidCallback onEnterCosts;
+  const _UrgencyBidCard({
+    required this.store,
+    required this.row,
+    required this.onEnterCosts,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final s = store;
+    final b = _bid(row);
+    final ca = DateTime.tryParse(b['closes_at'] as String? ?? '');
+    final days = ca?.difference(DateTime.now()).inDays;
+    final ad = s.getAnalyticsDatum(_sourceId(row));
+    final cost = _totalCost(ad);
+    final sp = (ad['selling_price'] as num?) ?? 0;
+    final hasData = cost > 0 || sp > 0;
+    final profit = hasData ? sp - cost : null;
+
+    final dayLabel = days == null
+        ? null
+        : days <= 0
+        ? s.t('Closing today', 'आज बंद')
+        : '$days ${s.t('days left', 'दिन बचे')}';
+
+    final dayColor = days == null
+        ? AppColors.textHint
+        : days <= 3
+        ? AppColors.danger
+        : days <= 7
+        ? AppColors.warning
+        : AppColors.brand;
+
+    return AppCard(
+      padding: const EdgeInsets.all(AppSpace.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            s.t('Select Bids to Simulate', 'अनुकरण के लिए बोलियाँ चुनें'),
-            style: AppText.h3,
-          ),
-          const SizedBox(height: AppSpace.sm),
-          AppCard(
-            padding: EdgeInsets.zero,
-            child: Column(
-              children: [
-                for (final r in bids)
-                  CheckboxListTile(
-                    value: _selected.contains(_sourceId(r)),
-                    onChanged: (v) => setState(() {
-                      if (v == true) {
-                        _selected.add(_sourceId(r));
-                      } else {
-                        _selected.remove(_sourceId(r));
-                      }
-                    }),
-                    title: Text(
-                      _title(r),
-                      style: AppText.body,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    activeColor: AppColors.brand,
-                    controlAffinity: ListTileControlAffinity.leading,
-                    dense: true,
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(height: AppSpace.xl),
-          Text(s.t('Assumptions', 'मान्यताएँ'), style: AppText.h3),
-          const SizedBox(height: AppSpace.md),
-          AppCard(
-            padding: const EdgeInsets.all(AppSpace.lg),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _SliderRow(
-                  label: s.t('Win Rate', 'जीत दर'),
-                  value: _winRate,
-                  min: 0,
-                  max: 1,
-                  display: '${(_winRate * 100).round()}%',
-                  onChanged: (v) => setState(() => _winRate = v),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: AppSpace.xl),
-          Text(s.t('Simulation Results', 'अनुकरण परिणाम'), style: AppText.h3),
-          const SizedBox(height: AppSpace.sm),
-          Text(
-            s.t(
-              'Simulated estimate — not a guarantee.',
-              'अनुमानित परिणाम — गारंटी नहीं।',
-            ),
-            style: AppText.caption.copyWith(color: AppColors.textHint),
-          ),
-          const SizedBox(height: AppSpace.md),
-          Wrap(
-            spacing: AppSpace.sm,
-            runSpacing: AppSpace.sm,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox(
-                width:
-                    (MediaQuery.of(context).size.width -
-                        AppSpace.gutter * 2 -
-                        AppSpace.sm) /
-                    2,
-                child: _MetricCard(
-                  label: s.t('Expected Wins', 'अपेक्षित जीत'),
-                  value: '$expWins of $selCount',
-                  color: AppColors.brand,
+              Expanded(
+                child: Text(
+                  _title(row),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.bodyStrong,
                 ),
               ),
-              SizedBox(
-                width:
-                    (MediaQuery.of(context).size.width -
-                        AppSpace.gutter * 2 -
-                        AppSpace.sm) /
-                    2,
-                child: _MetricCard(
-                  label: s.t('Expected Revenue', 'अपेक्षित राजस्व'),
-                  value: expRev > 0 ? _money(expRev) : '—',
-                  color: AppColors.brand,
-                  sub: s.t('per unit', 'प्रति इकाई'),
+              if (dayLabel != null) ...[
+                const SizedBox(width: AppSpace.sm),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpace.sm,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: dayColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                  ),
+                  child: Text(
+                    dayLabel,
+                    style: AppText.caption.copyWith(
+                      color: dayColor,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: AppSpace.sm),
+          Row(
+            children: [
+              Expanded(
+                child: _SummaryChip(
+                  s.t('Cost', 'लागत'),
+                  cost > 0 ? _money(cost) : '—',
                 ),
               ),
-              SizedBox(
-                width:
-                    (MediaQuery.of(context).size.width -
-                        AppSpace.gutter * 2 -
-                        AppSpace.sm) /
-                    2,
-                child: _MetricCard(
-                  label: s.t('Expected Cost', 'अपेक्षित लागत'),
-                  value: expCost > 0 ? _money(expCost) : '—',
-                  sub: s.t('per unit', 'प्रति इकाई'),
+              const SizedBox(width: AppSpace.xs),
+              Expanded(
+                child: _SummaryChip(
+                  s.t('Revenue', 'राजस्व'),
+                  sp > 0 ? _money(sp) : '—',
+                  color: sp > 0 ? AppColors.brand : null,
                 ),
               ),
-              SizedBox(
-                width:
-                    (MediaQuery.of(context).size.width -
-                        AppSpace.gutter * 2 -
-                        AppSpace.sm) /
-                    2,
-                child: _MetricCard(
-                  label: s.t('Expected Net Profit', 'अपेक्षित शुद्ध लाभ'),
-                  value: expRev > 0 ? _money(expProfit) : '—',
-                  color: expProfit >= 0 ? AppColors.brand : AppColors.danger,
-                  sub: s.t('per unit', 'प्रति इकाई'),
+              const SizedBox(width: AppSpace.xs),
+              Expanded(
+                child: _SummaryChip(
+                  s.t('Profit', 'लाभ'),
+                  profit != null ? _money(profit) : '—',
+                  color: profit != null
+                      ? (profit >= 0 ? AppColors.brand : AppColors.danger)
+                      : null,
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: AppSpace.sm),
+          GestureDetector(
+            onTap: hasData ? null : onEnterCosts,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  hasData ? Icons.check_circle_outline : Icons.edit_outlined,
+                  size: 14,
+                  color: hasData ? AppColors.brand : AppColors.textSecondary,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  hasData
+                      ? s.t('Ready', 'तैयार')
+                      : s.t('Enter costs', 'लागत दर्ज करें'),
+                  style: AppText.caption.copyWith(
+                    color: hasData
+                        ? AppColors.brand
+                        : AppColors.textSecondary,
+                    fontWeight: hasData ? FontWeight.w600 : FontWeight.normal,
+                    decoration: hasData ? null : TextDecoration.underline,
+                  ),
+                ),
+                if (!hasData) ...[
+                  const SizedBox(width: 2),
+                  Icon(
+                    Icons.arrow_forward,
+                    size: 12,
+                    color: AppColors.textSecondary,
+                  ),
+                ],
+              ],
+            ),
           ),
         ],
       ),
     );
   }
-}
-
-class _SliderRow extends StatelessWidget {
-  final String label;
-  final double value;
-  final double min;
-  final double max;
-  final String display;
-  final void Function(double) onChanged;
-  const _SliderRow({
-    required this.label,
-    required this.value,
-    required this.min,
-    required this.max,
-    required this.display,
-    required this.onChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label, style: AppText.body),
-          Text(
-            display,
-            style: AppText.bodyStrong.copyWith(color: AppColors.brand),
-          ),
-        ],
-      ),
-      SliderTheme(
-        data: SliderTheme.of(context).copyWith(
-          activeTrackColor: AppColors.brand,
-          thumbColor: AppColors.brand,
-          inactiveTrackColor: AppColors.border,
-          overlayColor: AppColors.brandTint,
-          trackHeight: 3,
-        ),
-        child: Slider(value: value, min: min, max: max, onChanged: onChanged),
-      ),
-    ],
-  );
 }
