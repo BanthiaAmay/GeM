@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../core/models.dart' show money;
 import '../core/motion.dart';
@@ -12,6 +14,27 @@ import 'onboarding_widgets.dart' show StaggeredEntrance;
 import 'widgets.dart' show openLink;
 
 enum _FeedView { matching, latest }
+
+// ── Flat-list item tags (non-bid items in the lazy sliver list) ──────────────
+class _SectionLabel {
+  final String en;
+  final String hi;
+  const _SectionLabel(this.en, this.hi);
+}
+
+class _FilterCount {
+  final int shown;
+  final int total;
+  const _FilterCount(this.shown, this.total);
+}
+
+class _SectionSpacer {
+  const _SectionSpacer();
+}
+
+class _FooterTag {
+  const _FooterTag();
+}
 
 /// Reads published server records. Bid collection never runs on the device.
 class BidFeed extends StatefulWidget {
@@ -76,6 +99,7 @@ class _BidFeedState extends State<BidFeed> {
   BidFilterState _forYouFilter = BidFilterState.empty;
   BidFilterState _latestFilter = BidFilterState.empty;
   final _searchCtrl = TextEditingController();
+  final _scrollCtrl = ScrollController();
 
   BidFilterState get _currentFilter =>
       view == _FeedView.matching ? _forYouFilter : _latestFilter;
@@ -106,6 +130,7 @@ class _BidFeedState extends State<BidFeed> {
   @override
   void dispose() {
     _searchCtrl.dispose();
+    _scrollCtrl.dispose();
     super.dispose();
   }
 
@@ -189,18 +214,103 @@ class _BidFeedState extends State<BidFeed> {
     );
   }
 
-  // Renders a labeled section of bid cards for the "For you" tab.
-  Widget _bidSection(
-    AppStore s,
-    String label,
-    String labelHi,
-    List<Map<String, dynamic>> items,
-  ) {
-    if (items.isEmpty) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
+  /// Builds the flat item list for lazy rendering. Each item is one of:
+  /// - Widget (loading/error/empty state view)
+  /// - `_SectionLabel`
+  /// - `_FilterCount`
+  /// - `_SectionSpacer`
+  /// - `_FooterTag`
+  /// - `Map<String, dynamic>` (a bid card)
+  List<Object> _flatItems(AppStore s) {
+    if (loading) {
+      return [
+        StateView(
+          kind: StateKind.loading,
+          title: s.t('Loading bids', 'बोलियाँ लोड हो रही हैं'),
+        ),
+      ];
+    }
+    if (error != null) {
+      return [
+        StateView(
+          kind: StateKind.error,
+          title: error!,
+          actionLabel: s.t('Retry', 'फिर कोशिश करें'),
+          onAction: refresh,
+        ),
+      ];
+    }
+    if (bids.isEmpty) return [_empty(s)];
+
+    final out = <Object>[];
+
+    if (view == _FeedView.matching) {
+      final catBids = _categoryBids;
+      final indBids = _industryBids;
+      if (catBids.isEmpty && indBids.isEmpty) {
+        out.add(_empty(s));
+      } else {
+        final cat = s.gemCategoryName ?? '';
+        final industry = s.gemIndustry ?? '';
+        if (catBids.isNotEmpty) {
+          out.add(_SectionLabel(
+            cat.isNotEmpty ? '$cat Bids' : 'Category Bids',
+            cat.isNotEmpty ? '$cat बोलियाँ' : 'श्रेणी बोलियाँ',
+          ));
+          out.addAll(catBids);
+        }
+        if (indBids.isNotEmpty) {
+          if (catBids.isNotEmpty) out.add(const _SectionSpacer());
+          out.add(_SectionLabel(
+            industry.isNotEmpty ? '$industry Bids' : 'Industry Bids',
+            industry.isNotEmpty ? '$industry बोलियाँ' : 'उद्योग बोलियाँ',
+          ));
+          out.addAll(indBids);
+        }
+      }
+    } else {
+      final displayed = _displayBids;
+      if (_currentFilter.hasAny) {
+        out.add(_FilterCount(displayed.length, bids.length));
+      }
+      if (displayed.isEmpty) {
+        out.add(StateView(
+          kind: StateKind.empty,
+          title: s.t(
+            'No bids match your filters',
+            'कोई बोली फ़िल्टर से नहीं मिली',
+          ),
+          message: s.t(
+            'Try removing some filters or clearing all.',
+            'कुछ फ़िल्टर हटाएँ या सब हटाएँ।',
+          ),
+          actionLabel: s.t('Clear filters', 'फ़िल्टर हटाएँ'),
+          onAction: () => _setCurrentFilter(BidFilterState.empty),
+        ));
+      } else {
+        out.addAll(displayed);
+      }
+    }
+
+    out.add(const _FooterTag());
+    return out;
+  }
+
+  /// Renders one item from the flat list.
+  Widget _buildFlatItem(
+      BuildContext ctx, AppStore s, Object item, int idx) {
+    // State views: loading, error, empty
+    if (item is Widget) {
+      return Padding(
+        padding: const EdgeInsets.only(top: AppSpace.xxl),
+        child: item,
+      );
+    }
+    // Section header label
+    if (item is _SectionLabel) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: AppSpace.sm),
+        child: Container(
           width: double.infinity,
           padding: const EdgeInsets.symmetric(
               horizontal: AppSpace.sm, vertical: AppSpace.xs + 2),
@@ -209,244 +319,172 @@ class _BidFeedState extends State<BidFeed> {
             borderRadius: BorderRadius.circular(AppRadius.sm),
           ),
           child: Text(
-            s.t(label, labelHi),
+            s.t(item.en, item.hi),
             style: AppText.overline.copyWith(color: AppColors.brand),
           ),
         ),
-        const SizedBox(height: AppSpace.sm),
-        for (final (i, bid) in items.indexed)
-          StaggeredEntrance(
-            key: ValueKey('fy-${bid['source_id'] ?? i}'),
-            index: i.clamp(0, 8),
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: AppSpace.lg),
-              child: _BidCard(store: s, bid: bid),
-            ),
-          ),
-      ],
-    );
-  }
-
-  Widget _buildForYouContent(AppStore s) {
-    final catBids = _categoryBids;
-    final indBids = _industryBids;
-    final cat = s.gemCategoryName ?? '';
-    final industry = s.gemIndustry ?? '';
-
-    if (catBids.isEmpty && indBids.isEmpty) {
-      return _empty(s);
-    }
-
-    return Column(
-      key: const ValueKey('for-you-inner'),
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (catBids.isNotEmpty)
-          _bidSection(
-            s,
-            cat.isNotEmpty ? '$cat Bids' : 'Category Bids',
-            cat.isNotEmpty ? '$cat बोलियाँ' : 'श्रेणी बोलियाँ',
-            catBids,
-          ),
-        if (catBids.isNotEmpty && indBids.isNotEmpty)
-          const SizedBox(height: AppSpace.lg),
-        if (indBids.isNotEmpty)
-          _bidSection(
-            s,
-            industry.isNotEmpty ? '$industry Bids' : 'Industry Bids',
-            industry.isNotEmpty ? '$industry बोलियाँ' : 'उद्योग बोलियाँ',
-            indBids,
-          ),
-      ],
-    );
-  }
-
-  /// Crossfades between loading/error/empty/content. The 'content' key
-  /// stays stable across filter changes (only its inner list differs),
-  /// so filtering never disposes/replays the cards' own entrance state —
-  /// only a genuine state-kind change (e.g. loading finishing) animates.
-  Widget _buildStateBody(BuildContext context, AppStore s) {
-    final String stateKey;
-    final Widget body;
-    if (loading) {
-      stateKey = 'loading';
-      body = StateView(
-        kind: StateKind.loading,
-        title: s.t('Loading bids', 'बोलियाँ लोड हो रही हैं'),
-      );
-    } else if (error != null) {
-      stateKey = 'error';
-      body = StateView(
-        kind: StateKind.error,
-        title: error!,
-        actionLabel: s.t('Retry', 'फिर कोशिश करें'),
-        onAction: refresh,
-      );
-    } else if (bids.isEmpty) {
-      stateKey = 'empty';
-      body = _empty(s);
-    } else if (view == _FeedView.matching) {
-      stateKey = 'for-you';
-      body = _buildForYouContent(s);
-    } else {
-      stateKey = 'content';
-      body = Column(
-        key: const ValueKey('content-inner'),
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Result count when filters are active
-          if (_currentFilter.hasAny) ...[
-            Builder(
-              builder: (_) {
-                final shown = _displayBids.length;
-                final total = bids.length;
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: AppSpace.sm),
-                  child: Text(
-                    s.t(
-                      'Showing $shown of $total bids',
-                      '$total में से $shown बोलियाँ दिख रही हैं',
-                    ),
-                    style: AppText.caption.copyWith(color: AppColors.textHint),
-                  ),
-                );
-              },
-            ),
-          ],
-          if (_displayBids.isEmpty && bids.isNotEmpty)
-            StateView(
-              kind: StateKind.empty,
-              title: s.t(
-                'No bids match your filters',
-                'कोई बोली फ़िल्टर से नहीं मिली',
-              ),
-              message: s.t(
-                'Try removing some filters or clearing all.',
-                'कुछ फ़िल्टर हटाएँ या सब हटाएँ।',
-              ),
-              actionLabel: s.t('Clear filters', 'फ़िल्टर हटाएँ'),
-              onAction: () => _setCurrentFilter(BidFilterState.empty),
-            ),
-          for (final (i, bid) in _displayBids.indexed)
-            StaggeredEntrance(
-              key: ValueKey(bid['source_id'] as String? ?? i),
-              index: i.clamp(0, 8),
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: AppSpace.lg),
-                child: _BidCard(store: s, bid: bid),
-              ),
-            ),
-        ],
       );
     }
-    return AnimatedSwitcher(
-      duration: Motion.of(context, Motion.normal),
-      switchInCurve: Motion.enter,
-      switchOutCurve: Motion.exit,
-      transitionBuilder: (child, animation) =>
-          FadeTransition(opacity: animation, child: child),
-      child: KeyedSubtree(key: ValueKey(stateKey), child: body),
-    );
+    // Filter count
+    if (item is _FilterCount) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: AppSpace.sm),
+        child: Text(
+          s.t(
+            'Showing ${item.shown} of ${item.total} bids',
+            '${item.total} में से ${item.shown} बोलियाँ दिख रही हैं',
+          ),
+          style: AppText.caption.copyWith(color: AppColors.textHint),
+        ),
+      );
+    }
+    // Spacer between for-you sections
+    if (item is _SectionSpacer) {
+      return const SizedBox(height: AppSpace.lg);
+    }
+    // Footer button
+    if (item is _FooterTag) {
+      return Padding(
+        padding: const EdgeInsets.only(top: AppSpace.sm),
+        child: AppButton(
+          label: s.t(
+              'Browse official GeM bids', 'आधिकारिक GeM बोलियाँ देखें'),
+          variant: AppButtonVariant.secondary,
+          trailingIcon: Icons.open_in_new,
+          onPressed: () =>
+              openLink(ctx, s, 'https://bidplus.gem.gov.in/all-bids'),
+        ),
+      );
+    }
+    // Bid card – lazy, with stagger only for the first visible batch
+    if (item is Map<String, dynamic>) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: AppSpace.lg),
+        child: StaggeredEntrance(
+          key: ValueKey(item['source_id'] as String? ?? idx),
+          index: idx.clamp(0, 5),
+          child: RepaintBoundary(child: _BidCard(store: s, bid: item)),
+        ),
+      );
+    }
+    return const SizedBox.shrink();
   }
 
   @override
   Widget build(BuildContext context) {
     final s = widget.store;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // ── Page intro ─────────────────────────────────────────────────────
-        Text(
-          s.t('Find your next opportunity.', 'अपना अगला अवसर खोजें।'),
-          style: AppText.h1,
-        ),
-        const SizedBox(height: AppSpace.xs),
-        Text(
-          s.t(
-            'Live bids from GeM. Confirm details on GeM before bidding.',
-            'GeM से लाइव बोलियाँ। बोली देने से पहले GeM पर जाँचें।',
-          ),
-          style: AppText.caption,
-        ),
-        const SizedBox(height: AppSpace.lg),
+    final items = _flatItems(s);
 
-        // ── Tab + controls row ──────────────────────────────────────────────
-        AppSegmentedControl<_FeedView>(
-          options: [
-            (_FeedView.matching, s.t('For you', 'आपके लिए'), null),
-            (_FeedView.latest, s.t('Latest', 'नवीनतम'), null),
-          ],
-          value: view,
-          semanticLabel: s.t('Bids to show', 'दिखाई जाने वाली बोलियाँ'),
-          onChanged: (v) {
-            setState(() => view = v);
-            unawaited(refresh());
-          },
-        ),
-        const SizedBox(height: AppSpace.sm),
-        Wrap(
-          spacing: AppSpace.sm,
-          runSpacing: AppSpace.sm,
-          children: [
-            _ActionChip(
-              icon: Icons.refresh,
-              label: s.t('Refresh', 'ताज़ा करें'),
-              onTap: loading ? null : refresh,
+    return Scrollbar(
+      controller: _scrollCtrl,
+      child: CustomScrollView(
+        controller: _scrollCtrl,
+        physics: const BouncingScrollPhysics(
+            parent: AlwaysScrollableScrollPhysics()),
+        scrollCacheExtent: const ScrollCacheExtent.pixels(800),
+        slivers: [
+          // ── Page intro + controls (non-card header) ───────────────
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  AppSpace.gutter, AppSpace.gutter, AppSpace.gutter,
+                  AppSpace.sm),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    s.t('Find your next opportunity.',
+                        'अपना अगला अवसर खोजें।'),
+                    style: AppText.h1,
+                  ),
+                  const SizedBox(height: AppSpace.xs),
+                  Text(
+                    s.t(
+                      'Live bids from GeM. Confirm details on GeM before bidding.',
+                      'GeM से लाइव बोलियाँ। बोली देने से पहले GeM पर जाँचें।',
+                    ),
+                    style: AppText.caption,
+                  ),
+                  const SizedBox(height: AppSpace.lg),
+                  AppSegmentedControl<_FeedView>(
+                    options: [
+                      (_FeedView.matching, s.t('For you', 'आपके लिए'), null),
+                      (_FeedView.latest, s.t('Latest', 'नवीनतम'), null),
+                    ],
+                    value: view,
+                    semanticLabel:
+                        s.t('Bids to show', 'दिखाई जाने वाली बोलियाँ'),
+                    onChanged: (v) {
+                      setState(() => view = v);
+                      unawaited(refresh());
+                    },
+                  ),
+                  const SizedBox(height: AppSpace.sm),
+                  Wrap(
+                    spacing: AppSpace.sm,
+                    runSpacing: AppSpace.sm,
+                    children: [
+                      _ActionChip(
+                        icon: Icons.refresh,
+                        label: s.t('Refresh', 'ताज़ा करें'),
+                        onTap: loading ? null : refresh,
+                      ),
+                      _ActionChip(
+                        icon: Icons.filter_list,
+                        label: _currentFilter.activeCount > 0
+                            ? '${s.t('Filter', 'फ़िल्टर')} (${_currentFilter.activeCount})'
+                            : s.t('Filter', 'फ़िल्टर'),
+                        onTap: bids.isEmpty ? null : _openFilter,
+                        active: _currentFilter.activeCount > 0,
+                      ),
+                      _ActionChip(
+                        icon: Icons.tune_outlined,
+                        label: s.t('Set alerts', 'अलर्ट चुनें'),
+                        onTap: () =>
+                            Navigator.pushNamed(context, '/alerts'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpace.sm),
+                  _SearchBar(
+                    store: s,
+                    controller: _searchCtrl,
+                    onChanged: (q) {
+                      _setCurrentFilter(
+                          _currentFilter.copyWith(searchQuery: q));
+                    },
+                  ),
+                  const SizedBox(height: AppSpace.sm),
+                  if (_currentFilter.activeCount > 0) ...[
+                    ActiveFilterChips(
+                      filter: _currentFilter,
+                      store: s,
+                      onChanged: _setCurrentFilter,
+                    ),
+                    const SizedBox(height: AppSpace.sm),
+                  ],
+                  // Compare bar shown when ≥1 bid selected
+                  ListenableBuilder(
+                    listenable: s,
+                    builder: (context, _) => CompareBar(store: s),
+                  ),
+                  const SizedBox(height: AppSpace.sm),
+                ],
+              ),
             ),
-            _ActionChip(
-              icon: Icons.filter_list,
-              label: _currentFilter.activeCount > 0
-                  ? '${s.t('Filter', 'फ़िल्टर')} (${_currentFilter.activeCount})'
-                  : s.t('Filter', 'फ़िल्टर'),
-              onTap: bids.isEmpty ? null : _openFilter,
-              active: _currentFilter.activeCount > 0,
-            ),
-            _ActionChip(
-              icon: Icons.tune_outlined,
-              label: s.t('Set alerts', 'अलर्ट चुनें'),
-              onTap: () => Navigator.pushNamed(context, '/alerts'),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpace.sm),
-        // ── Search field ────────────────────────────────────────────────────
-        _SearchBar(
-          store: s,
-          controller: _searchCtrl,
-          onChanged: (q) {
-            final f = _currentFilter.copyWith(searchQuery: q);
-            _setCurrentFilter(f);
-          },
-        ),
-        const SizedBox(height: AppSpace.sm),
-        // ── Active filter chips ─────────────────────────────────────────────
-        if (_currentFilter.activeCount > 0) ...[
-          ActiveFilterChips(
-            filter: _currentFilter,
-            store: s,
-            onChanged: _setCurrentFilter,
           ),
-          const SizedBox(height: AppSpace.sm),
+          // ── Lazy bid cards + state views ──────────────────────────
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(
+                AppSpace.gutter, 0, AppSpace.gutter, AppSpace.xxl),
+            sliver: SliverList.builder(
+              itemCount: items.length,
+              itemBuilder: (ctx, i) =>
+                  _buildFlatItem(ctx, s, items[i], i),
+            ),
+          ),
         ],
-        const SizedBox(height: AppSpace.sm),
-
-        // ── Compare bar (shown when ≥1 bid selected) ────────────────────────
-        ListenableBuilder(
-          listenable: s,
-          builder: (context, _) => CompareBar(store: s),
-        ),
-
-        // ── Content ─────────────────────────────────────────────────────────
-        _buildStateBody(context, s),
-        const SizedBox(height: AppSpace.xxl),
-        AppButton(
-          label: s.t('Browse official GeM bids', 'आधिकारिक GeM बोलियाँ देखें'),
-          variant: AppButtonVariant.secondary,
-          trailingIcon: Icons.open_in_new,
-          onPressed: () =>
-              openLink(context, s, 'https://bidplus.gem.gov.in/all-bids'),
-        ),
-      ],
+      ),
     );
   }
 }
@@ -470,31 +508,42 @@ class _ActionChip extends StatelessWidget {
     final bg = disabled
         ? AppColors.surfaceMuted
         : active
-        ? AppColors.brand
-        : AppColors.brandTint;
+            ? AppColors.brand
+            : AppColors.brandTint;
     final fg = disabled
         ? AppColors.textHint
         : active
-        ? AppColors.surface
-        : AppColors.brand;
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpace.md,
-          vertical: AppSpace.sm,
-        ),
-        decoration: BoxDecoration(
-          color: bg,
+            ? AppColors.surface
+            : AppColors.brand;
+    return AnimatedContainer(
+      duration: Motion.fast,
+      curve: Motion.standard,
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+        child: InkWell(
+          onTap: onTap,
           borderRadius: BorderRadius.circular(AppRadius.pill),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 15, color: fg),
-            const SizedBox(width: AppSpace.xs),
-            Text(label, style: AppText.label.copyWith(color: fg)),
-          ],
+          splashColor: fg.withValues(alpha: 0.15),
+          highlightColor: fg.withValues(alpha: 0.08),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpace.md,
+              vertical: AppSpace.sm,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 15, color: fg),
+                const SizedBox(width: AppSpace.xs),
+                Text(label, style: AppText.label.copyWith(color: fg)),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -609,8 +658,8 @@ class _BidCard extends StatelessWidget {
     final emd = emdAmount != null
         ? money(emdAmount)
         : details['emd_required'] == 'No'
-        ? s.t('Not required', 'आवश्यक नहीं')
-        : null;
+            ? s.t('Not required', 'आवश्यक नहीं')
+            : null;
     final quantity = bid['quantity'];
     final experience = _text(details['experience']);
     final documents = List<String>.from(details['documents_required'] ?? []);
@@ -839,21 +888,32 @@ class _BidCard extends StatelessWidget {
                     CompareToggleButton(store: s, bid: bid),
                     const Spacer(),
                     GestureDetector(
-                      onTap: () => s.toggleSavedBid(bid),
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        s.toggleSavedBid(bid);
+                      },
                       behavior: HitTestBehavior.opaque,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: AppSpace.sm,
                           vertical: AppSpace.xs,
                         ),
-                        child: Icon(
-                          s.isSaved(bid)
-                              ? Icons.bookmark
-                              : Icons.bookmark_border,
-                          size: 22,
-                          color: s.isSaved(bid)
-                              ? AppColors.brand
-                              : AppColors.textHint,
+                        child: AnimatedSwitcher(
+                          duration: Motion.fast,
+                          switchInCurve: Motion.enter,
+                          switchOutCurve: Motion.exit,
+                          transitionBuilder: (child, anim) =>
+                              ScaleTransition(scale: anim, child: child),
+                          child: Icon(
+                            s.isSaved(bid)
+                                ? Icons.bookmark
+                                : Icons.bookmark_border,
+                            key: ValueKey(s.isSaved(bid)),
+                            size: 22,
+                            color: s.isSaved(bid)
+                                ? AppColors.brand
+                                : AppColors.textHint,
+                          ),
                         ),
                       ),
                     ),
@@ -900,29 +960,29 @@ class _MetricCell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    width: fullWidth ? double.infinity : null,
-    padding: const EdgeInsets.symmetric(
-      horizontal: AppSpace.md,
-      vertical: AppSpace.sm,
-    ),
-    decoration: BoxDecoration(
-      color: AppColors.surfaceMuted,
-      borderRadius: BorderRadius.circular(AppRadius.sm),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: AppText.overline),
-        const SizedBox(height: 3),
-        Text(
-          value,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: AppText.bodyStrong,
+        width: fullWidth ? double.infinity : null,
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpace.md,
+          vertical: AppSpace.sm,
         ),
-      ],
-    ),
-  );
+        decoration: BoxDecoration(
+          color: AppColors.surfaceMuted,
+          borderRadius: BorderRadius.circular(AppRadius.sm),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: AppText.overline),
+            const SizedBox(height: 3),
+            Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppText.bodyStrong,
+            ),
+          ],
+        ),
+      );
 }
 
 // ── Document chips with "+N more" overflow ───────────────────────────────────
@@ -1055,18 +1115,16 @@ class BidsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: AppColors.canvas,
-    appBar: AppBar(title: Text(store.t('Live GeM bids', 'लाइव GeM बोलियाँ'))),
-    body: SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(AppSpace.gutter),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
-            child: BidFeed(store: store),
+        backgroundColor: AppColors.canvas,
+        appBar: AppBar(
+            title: Text(store.t('Live GeM bids', 'लाइव GeM बोलियाँ'))),
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: BidFeed(store: store),
+            ),
           ),
         ),
-      ),
-    ),
-  );
+      );
 }
