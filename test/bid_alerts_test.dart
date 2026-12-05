@@ -133,7 +133,7 @@ void main() {
     await tester.ensureVisible(find.text('Continue'));
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
-    expect(find.text('Showing categories for: Handicrafts'), findsOneWidget);
+    expect(find.text('Which category best describes what you supply?'), findsOneWidget);
     await tester.ensureVisible(find.text('Others'));
     await tester.tap(find.text('Others'));
     await tester.pumpAndSettle();
