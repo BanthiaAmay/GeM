@@ -78,6 +78,14 @@ class _TenderAnalyticsPageState extends State<TenderAnalyticsPage> {
   static const _tabKeys = ['Overview', 'Financial', 'Deadlines'];
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) showFinancialQuickInputIfNeeded(context, widget.store);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final s = widget.store;
     return Scaffold(
@@ -510,26 +518,13 @@ class _OverviewTab extends StatelessWidget {
 
 // ── Tab 1 — Financial ────────────────────────────────────────────────────────
 
-class _FinancialTab extends StatefulWidget {
+class _FinancialTab extends StatelessWidget {
   final AppStore store;
   const _FinancialTab({required this.store});
-  @override
-  State<_FinancialTab> createState() => _FinancialTabState();
-}
-
-class _FinancialTabState extends State<_FinancialTab> {
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) showFinancialQuickInputIfNeeded(context, widget.store);
-    });
-  }
 
   @override
   Widget build(BuildContext context) {
-    final s = widget.store;
-    final bids = s.savedBids;
+    final bids = store.savedBids;
 
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(
@@ -541,7 +536,7 @@ class _FinancialTabState extends State<_FinancialTab> {
       itemCount: bids.length,
       separatorBuilder: (_, i) => const SizedBox(height: AppSpace.md),
       itemBuilder: (context, i) =>
-          _BidFinancialCard(store: s, row: bids[i], startExpanded: true),
+          _BidFinancialCard(store: store, row: bids[i], startExpanded: true),
     );
   }
 }
